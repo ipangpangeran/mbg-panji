@@ -197,8 +197,19 @@ func formatOrderDateID(now time.Time) string {
 
 // deriveAlacarteFromMains automatically extracts unique Ala Carte items from Menu Paket components
 // separated by "+", deduplicating shared items across packages and assigning standard prices
-// (Nasi = 5k, Lauk = 8k, Sayur = 3k; Krupuk/Kerupuk/Sambal skipped).
-func deriveAlacarteFromMains(mains []string) []string {
+// (Nasi = 5k, Lauk = 8k, Sayur = 3k; Krupuk/Kerupuk/Sambal skipped), while preserving any
+// explicit price overrides from savedOverrides.
+func deriveAlacarteFromMains(mains []string, savedOverrides []string) []string {
+	overrideTag := map[string]string{}
+	for _, ov := range savedOverrides {
+		ovClean := titleCaseMenu(ov)
+		ovBody, ovTag, _ := extractPriceParts(ovClean)
+		ovTitle := strings.TrimSpace(ovBody)
+		if ovTitle != "" && ovTag != "" {
+			overrideTag[strings.ToLower(ovTitle)] = ovTag
+		}
+	}
+
 	var nasiList, laukList, sayurList []string
 	seen := map[string]bool{}
 
@@ -227,21 +238,22 @@ func deriveAlacarteFromMains(mains []string) []string {
 			}
 			seen[key] = true
 
+			tag := overrideTag[key]
+			if tag == "" {
+				tag = existingTag
+			}
 			switch {
 			case nasiPrefix.MatchString(itemTitle):
-				tag := existingTag
 				if tag == "" {
 					tag = "(5k)"
 				}
 				nasiList = append(nasiList, itemTitle+" "+tag)
 			case sayurPrefix.MatchString(itemTitle):
-				tag := existingTag
 				if tag == "" {
 					tag = "(3k)"
 				}
 				sayurList = append(sayurList, itemTitle+" "+tag)
 			default:
-				tag := existingTag
 				if tag == "" {
 					tag = "(8k)"
 				}
@@ -301,8 +313,12 @@ func extractPriceParts(raw string) (body string, tag string, price int) {
 		if pm[1] == "-" {
 			sign = -1
 		}
-		numStr := strings.ReplaceAll(pm[2], ".", "")
-		numStr = strings.ReplaceAll(numStr, ",", ".")
+		numStr := pm[2]
+		if regexp.MustCompile(`^\d{1,3}(?:\.\d{3})+$`).MatchString(numStr) {
+			numStr = strings.ReplaceAll(numStr, ".", "")
+		} else {
+			numStr = strings.ReplaceAll(numStr, ",", ".")
+		}
 		val, err := strconv.ParseFloat(numStr, 64)
 		if err != nil {
 			return "", 0, false
@@ -557,7 +573,7 @@ func seedConfig() error {
 		"Nasi + Ikan Tongkol Balado + Tumis Toge + Krupuk (15k)",
 	}
 	// Ala Carte otomatis terpecah dari Menu Paket (Nasi 5k, Lauk 8k, Sayur 3k)
-	defaultAlacarte := deriveAlacarteFromMains(defaultMain)
+	defaultAlacarte := deriveAlacarteFromMains(defaultMain, nil)
 	// Add-ons: gorengan & menu pendamping di luar isi paket
 	defaultSides := []string{
 		"Gorengan Martabak Tahu 2pcs (3k)",
@@ -635,8 +651,9 @@ func loadConfig() (AppConfig, error) {
 	if cfg.MainMenus == nil {
 		cfg.MainMenus = []string{}
 	}
-	// Selalu sinkronkan pecahan Ala Carte otomatis dari Menu Paket bila format menggunakan "+"
-	if derived := deriveAlacarteFromMains(cfg.MainMenus); len(derived) > 0 {
+	// Selalu sinkronkan pecahan Ala Carte otomatis dari Menu Paket bila format menggunakan "+",
+	// sambil mempertahankan penyesuaian harga yang sudah disimpan Admin di alacarte_menus_json.
+	if derived := deriveAlacarteFromMains(cfg.MainMenus, cfg.AlacarteMenus); len(derived) > 0 {
 		cfg.AlacarteMenus = derived
 	} else if cfg.AlacarteMenus == nil {
 		cfg.AlacarteMenus = []string{}
@@ -1153,6 +1170,14 @@ func handleUpdateConfig(c *gin.Context) {
 		}
 		updates["global_quota"] = strconv.Itoa(*req.GlobalQuota)
 	}
+	var customAlacarte []string
+	if req.AlacarteMenus != nil {
+		customAlacarte = cleanList(*req.AlacarteMenus, true)
+	} else if req.MainMenus != nil {
+		if curCfg, err := loadConfig(); err == nil {
+			customAlacarte = curCfg.AlacarteMenus
+		}
+	}
 	if req.MainMenus != nil {
 		list := cleanList(*req.MainMenus, true)
 		if len(list) == 0 {
@@ -1161,16 +1186,17 @@ func handleUpdateConfig(c *gin.Context) {
 		}
 		b, _ := json.Marshal(list)
 		updates["main_menus_json"] = string(b)
-		// Auto-generate Ala Carte breakdown directly from Menu Paket
-		if req.AlacarteMenus == nil {
-			derived := deriveAlacarteFromMains(list)
+		// Auto-generate Ala Carte breakdown from Menu Paket while preserving any Admin price edits
+		if derived := deriveAlacarteFromMains(list, customAlacarte); len(derived) > 0 {
 			ab, _ := json.Marshal(derived)
 			updates["alacarte_menus_json"] = string(ab)
+		} else if req.AlacarteMenus != nil {
+			ab, _ := json.Marshal(customAlacarte)
+			updates["alacarte_menus_json"] = string(ab)
 		}
-	}
-	if req.AlacarteMenus != nil {
-		b, _ := json.Marshal(cleanList(*req.AlacarteMenus, true))
-		updates["alacarte_menus_json"] = string(b)
+	} else if req.AlacarteMenus != nil {
+		ab, _ := json.Marshal(customAlacarte)
+		updates["alacarte_menus_json"] = string(ab)
 	}
 	if req.SideMenus != nil {
 		b, _ := json.Marshal(cleanList(*req.SideMenus, true))
