@@ -257,11 +257,17 @@
 
       <!-- Closed notice -->
       <div x-show="!config.is_open"
-        class="flex items-start gap-3 p-4 rounded-2xl bg-red-50 text-red-800 border border-red-200">
-        <span class="material-symbols-outlined">storefront</span>
-        <div>
-          <p class="font-semibold">Warung sedang tutup</p>
-          <p class="text-sm opacity-85">Silahkan kembali lagi nanti.</p>
+        class="flex items-start gap-3 p-4 rounded-2xl bg-red-50 text-red-900 border border-red-200">
+        <span class="material-symbols-outlined text-red-600 mt-0.5">storefront</span>
+        <div class="space-y-1.5 min-w-0">
+          <p class="font-head font-bold text-base">Warung sedang tutup</p>
+          <p x-show="config.reopen_label || formatReopenDateID(config.reopen_date)"
+            class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white/85 border border-red-200/80 text-sm font-semibold text-red-800">
+            <span class="material-symbols-outlined text-[16px]">event_available</span>
+            <span>Buka kembali: <span x-text="config.reopen_label || formatReopenDateID(config.reopen_date)"></span></span>
+          </p>
+          <p x-show="config.reopen_note" class="text-sm text-red-800/90" x-text="config.reopen_note"></p>
+          <p x-show="!config.reopen_date && !config.reopen_note" class="text-sm opacity-85">Silahkan kembali lagi nanti.</p>
         </div>
       </div>
 
@@ -623,23 +629,67 @@
               class="text-[10px] font-bold tracking-wider px-2 py-1 rounded-full bg-emerald-50 text-emerald-800">REAL-TIME</span>
           </div>
 
-          <!-- Toggle -->
-          <div class="glass rounded-3xl shadow-card p-5 flex items-center justify-between gap-3">
-            <div class="flex items-center gap-3">
-              <span class="w-3 h-3 rounded-full ring-4"
-                :class="admin.is_open ? 'bg-primary-container ring-emerald-100' : 'bg-red-500 ring-red-100'"></span>
-              <div>
-                <p class="font-semibold" x-text="admin.is_open ? 'Status: Buka' : 'Status: Tutup'"></p>
-                <p class="text-xs text-on-surface-variant"
-                  x-text="admin.is_open ? 'Pelanggan bisa memesan' : 'Form pesanan dinonaktifkan'"></p>
+          <!-- Toggle & Jadwal Buka Kembali -->
+          <div class="glass rounded-3xl shadow-card p-5 space-y-4">
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <span class="w-3 h-3 rounded-full ring-4"
+                  :class="admin.is_open ? 'bg-primary-container ring-emerald-100' : 'bg-red-500 ring-red-100'"></span>
+                <div>
+                  <p class="font-semibold" x-text="admin.is_open ? 'Status: Buka' : 'Status: Tutup'"></p>
+                  <p class="text-xs text-on-surface-variant"
+                    x-text="admin.is_open ? 'Pelanggan bisa memesan' : 'Form pesanan dinonaktifkan'"></p>
+                </div>
               </div>
+              <button type="button" role="switch" :aria-checked="admin.is_open" @click="toggleOpen()"
+                :disabled="togglingOpen" class="relative w-14 h-8 rounded-full transition-colors flex-shrink-0"
+                :class="admin.is_open ? 'bg-primary-container' : 'bg-slate-300'">
+                <span class="absolute top-1 left-1 w-6 h-6 rounded-full bg-white shadow transition-transform"
+                  :class="admin.is_open && 'translate-x-6'"></span>
+              </button>
             </div>
-            <button type="button" role="switch" :aria-checked="admin.is_open" @click="toggleOpen()"
-              :disabled="togglingOpen" class="relative w-14 h-8 rounded-full transition-colors flex-shrink-0"
-              :class="admin.is_open ? 'bg-primary-container' : 'bg-slate-300'">
-              <span class="absolute top-1 left-1 w-6 h-6 rounded-full bg-white shadow transition-transform"
-                :class="admin.is_open && 'translate-x-6'"></span>
-            </button>
+
+            <!-- Jadwal Buka Kembali (muncul saat status Tutup) -->
+            <div x-show="!admin.is_open" x-transition
+              class="pt-3.5 border-t border-slate-100 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-[18px] text-primary">event_available</span>
+                  <span class="text-xs font-bold uppercase tracking-wider text-on-surface-variant">Info Buka Kembali (Opsional)</span>
+                </div>
+                <span x-show="reopenSyncStatus === 'saving'"
+                  class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">Menyimpan…</span>
+                <span x-show="reopenSyncStatus === 'saved'" x-transition.opacity
+                  class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">Tersimpan ✔</span>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div class="space-y-1">
+                  <label for="reopen_date" class="text-xs font-semibold text-on-surface-variant">Tanggal Buka Kembali</label>
+                  <div class="flex items-center gap-1.5">
+                    <input id="reopen_date" type="date" x-model="admin.reopen_date" :min="todayISO()"
+                      @change="saveReopenInfoNow()"
+                      class="field px-3 py-2 text-sm font-medium" />
+                    <button type="button" x-show="admin.reopen_date" @click="clearReopenInfo()" title="Hapus jadwal"
+                      class="w-9 h-9 rounded-xl bg-red-50 text-tertiary hover:bg-red-100 flex items-center justify-center flex-shrink-0">
+                      <span class="material-symbols-outlined text-[18px]">close</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="space-y-1">
+                  <label for="reopen_note" class="text-xs font-semibold text-on-surface-variant">Catatan Tutup (Opsional)</label>
+                  <input id="reopen_note" type="text" x-model="admin.reopen_note" maxlength="120"
+                    @input="scheduleReopenSave()" @blur="saveReopenInfoNow()"
+                    placeholder="cth: Libur acara keluarga"
+                    class="field px-3 py-2 text-sm" />
+                </div>
+              </div>
+
+              <p x-show="admin.reopen_date" class="text-xs font-medium text-primary flex items-center gap-1">
+                <span class="material-symbols-outlined text-[15px]">visibility</span>
+                <span>Tampil ke pembeli: <b x-text="'Buka kembali: ' + formatReopenDateID(admin.reopen_date)"></b></span>
+              </p>
+            </div>
           </div>
 
           <!-- Quota (Auto-Save Real-Time ke Semua Device) -->
@@ -1365,7 +1415,7 @@
         view: 'order',
         loading: true,
         config: {
-          is_open: false, global_quota: 0,
+          is_open: false, reopen_date: '', reopen_note: '', reopen_label: '', global_quota: 0,
           main_menus: [], alacarte_menus: [], quota_alacartes: [], side_menus: [], custom_options: [],
           qr_url: '', used: 0, remaining: 0,
         },
@@ -1381,11 +1431,11 @@
         loginError: '',
         shake: false,
         showAdvanced: false,
-        admin: { is_open: false, global_quota: 0, main_menus: [], alacarte_menus: [], side_menus: [], custom_options: [], qr_url: '', new_pin: '' },
+        admin: { is_open: false, reopen_date: '', reopen_note: '', global_quota: 0, main_menus: [], alacarte_menus: [], side_menus: [], custom_options: [], qr_url: '', new_pin: '' },
         orders: [],
         summary: emptySummary(),
         saving: false, togglingOpen: false, exporting: false, refreshing: false,
-        quotaSyncStatus: '', quotaTimer: null, sseSource: null, orderPollTimer: null, adminPollTimer: null,
+        quotaSyncStatus: '', quotaTimer: null, reopenSyncStatus: '', reopenTimer: null, sseSource: null, orderPollTimer: null, adminPollTimer: null,
         confirmReset: false,
         editModal: false, editSaving: false, editOrder: null,
         deleteTarget: null, deletingOrder: false,
@@ -1996,6 +2046,8 @@
             this.admin.is_open = this.config.is_open;
             if (syncForm) {
               Object.assign(this.admin, {
+                reopen_date: this.config.reopen_date || '',
+                reopen_note: this.config.reopen_note || '',
                 global_quota: this.config.global_quota,
                 main_menus: toRows(this.config.main_menus),
                 alacarte_menus: this.toAlacarteRows(this.config.alacarte_menus),
@@ -2044,12 +2096,62 @@
           const next = !this.admin.is_open;
           this.togglingOpen = true; this.admin.is_open = next;
           try {
-            await this.api('/api/config', { method: 'POST', body: JSON.stringify({ is_open: next }) });
+            const body = next ? { is_open: true, reopen_date: '', reopen_note: '' } : { is_open: false };
+            await this.api('/api/config', { method: 'POST', body: JSON.stringify(body) });
             this.config.is_open = next; this.summary.is_open = next;
+            if (next) {
+              this.admin.reopen_date = ''; this.admin.reopen_note = '';
+              this.config.reopen_date = ''; this.config.reopen_note = ''; this.config.reopen_label = '';
+            }
             this.syncRealtime();
             this.notify(next ? 'Status: Buka' : 'Status: Tutup');
           } catch (e) { this.admin.is_open = !next; this.notify(e.message, 'error'); }
           finally { this.togglingOpen = false; }
+        },
+        scheduleReopenSave() {
+          clearTimeout(this.reopenTimer);
+          this.reopenSyncStatus = 'saving';
+          this.reopenTimer = setTimeout(() => this.saveReopenInfoNow(), 500);
+        },
+        async saveReopenInfoNow() {
+          clearTimeout(this.reopenTimer);
+          const d = (this.admin.reopen_date || '').trim();
+          const note = (this.admin.reopen_note || '').replace(/\s+/g, ' ').trim();
+          this.admin.reopen_date = d;
+          this.admin.reopen_note = note;
+          this.reopenSyncStatus = 'saving';
+          try {
+            await this.api('/api/config', { method: 'POST', body: JSON.stringify({ reopen_date: d, reopen_note: note }) });
+            this.config.reopen_date = d;
+            this.config.reopen_note = note;
+            this.config.reopen_label = this.formatReopenDateID(d);
+            this.reopenSyncStatus = 'saved';
+            setTimeout(() => { if (this.reopenSyncStatus === 'saved') this.reopenSyncStatus = ''; }, 2000);
+          } catch (e) {
+            this.reopenSyncStatus = '';
+            this.notify(e.message, 'error');
+          }
+        },
+        clearReopenInfo() {
+          this.admin.reopen_date = '';
+          this.admin.reopen_note = '';
+          this.saveReopenInfoNow();
+        },
+        todayISO() {
+          const d = new Date();
+          const y = d.getFullYear();
+          const m = String(d.getMonth() + 1).padStart(2, '0');
+          const day = String(d.getDate()).padStart(2, '0');
+          return `${y}-${m}-${day}`;
+        },
+        formatReopenDateID(isoDate) {
+          if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '';
+          const [y, m, d] = isoDate.split('-').map(Number);
+          const dt = new Date(y, m - 1, d);
+          if (isNaN(dt.getTime())) return '';
+          const days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+          const months = ['', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+          return `${days[dt.getDay()]}, ${d} ${months[m]} ${y}`;
         },
         async saveConfig() {
           this.syncAdminAlacarte(false);

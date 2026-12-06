@@ -117,6 +117,8 @@ func env(key, def string) string {
 
 type AppConfig struct {
 	IsOpen        bool     `json:"is_open"`
+	ReopenDate    string   `json:"reopen_date"`
+	ReopenNote    string   `json:"reopen_note"`
 	GlobalQuota   int      `json:"global_quota"`
 	MainMenus     []string `json:"main_menus"`
 	AlacarteMenus []string `json:"alacarte_menus"`
@@ -188,11 +190,25 @@ var laukWord = regexp.MustCompile(`(?i)\blauk\b`)
 
 var idDays = []string{"Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"}
 var idMonthsShort = []string{"", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"}
+var idMonthsLong = []string{"", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"}
 
 // formatOrderDateID returns H+1 date in Indonesian e.g. "Rabu, 25 Nov 2026".
 func formatOrderDateID(now time.Time) string {
 	t := now.AddDate(0, 0, 1)
 	return fmt.Sprintf("%s, %d %s %d", idDays[t.Weekday()], t.Day(), idMonthsShort[int(t.Month())], t.Year())
+}
+
+// formatReopenDateID formats a YYYY-MM-DD date string into Indonesian e.g. "Senin, 7 Desember 2026".
+func formatReopenDateID(isoDate string) string {
+	isoDate = strings.TrimSpace(isoDate)
+	if isoDate == "" {
+		return ""
+	}
+	t, err := time.ParseInLocation("2006-01-02", isoDate, loc)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%s, %d %s %d", idDays[t.Weekday()], t.Day(), idMonthsLong[int(t.Month())], t.Year())
 }
 
 // deriveAlacarteFromMains automatically extracts unique Ala Carte items from Menu Paket components
@@ -595,6 +611,8 @@ func seedConfig() error {
 
 	defaults := [][2]string{
 		{"is_open", "true"},
+		{"reopen_date", ""},
+		{"reopen_note", ""},
 		{"global_quota", "50"},
 		{"admin_pin", pin},
 		{"main_menus_json", string(mainMenus)},
@@ -639,9 +657,11 @@ func loadConfig() (AppConfig, error) {
 	}
 
 	cfg := AppConfig{
-		IsOpen:   m["is_open"] == "true",
-		QRURL:    m["qr_url"],
-		AdminPIN: m["admin_pin"],
+		IsOpen:     m["is_open"] == "true",
+		ReopenDate: strings.TrimSpace(m["reopen_date"]),
+		ReopenNote: strings.TrimSpace(m["reopen_note"]),
+		QRURL:      m["qr_url"],
+		AdminPIN:   m["admin_pin"],
 	}
 	cfg.GlobalQuota, _ = strconv.Atoi(m["global_quota"])
 	_ = json.Unmarshal([]byte(m["main_menus_json"]), &cfg.MainMenus)
@@ -1058,6 +1078,9 @@ func buildPublicConfigPayload() (gin.H, error) {
 	}
 	return gin.H{
 		"is_open":          cfg.IsOpen,
+		"reopen_date":      cfg.ReopenDate,
+		"reopen_note":      cfg.ReopenNote,
+		"reopen_label":     formatReopenDateID(cfg.ReopenDate),
 		"global_quota":     cfg.GlobalQuota,
 		"main_menus":       cfg.MainMenus,
 		"alacarte_menus":   cfg.AlacarteMenus,
@@ -1146,6 +1169,8 @@ func handleLogin(c *gin.Context) {
 func handleUpdateConfig(c *gin.Context) {
 	var req struct {
 		IsOpen        *bool     `json:"is_open"`
+		ReopenDate    *string   `json:"reopen_date"`
+		ReopenNote    *string   `json:"reopen_note"`
 		GlobalQuota   *int      `json:"global_quota"`
 		MainMenus     *[]string `json:"main_menus"`
 		AlacarteMenus *[]string `json:"alacarte_menus"`
@@ -1162,6 +1187,27 @@ func handleUpdateConfig(c *gin.Context) {
 	updates := map[string]string{}
 	if req.IsOpen != nil {
 		updates["is_open"] = strconv.FormatBool(*req.IsOpen)
+		if *req.IsOpen && req.ReopenDate == nil {
+			updates["reopen_date"] = ""
+			updates["reopen_note"] = ""
+		}
+	}
+	if req.ReopenDate != nil {
+		d := strings.TrimSpace(*req.ReopenDate)
+		if d != "" {
+			if _, err := time.ParseInLocation("2006-01-02", d, loc); err != nil {
+				fail(c, http.StatusBadRequest, "Format tanggal buka kembali tidak valid")
+				return
+			}
+		}
+		updates["reopen_date"] = d
+	}
+	if req.ReopenNote != nil {
+		rn := strings.Join(strings.Fields(*req.ReopenNote), " ")
+		if r := []rune(rn); len(r) > 120 {
+			rn = string(r[:120])
+		}
+		updates["reopen_note"] = rn
 	}
 	if req.GlobalQuota != nil {
 		if *req.GlobalQuota < 0 || *req.GlobalQuota > 100000 {
