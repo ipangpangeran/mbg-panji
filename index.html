@@ -240,7 +240,7 @@
 
     <!-- ===================== CUSTOMER VIEW ===================== -->
     <section x-cloak x-show="!loading && view === 'order'" class="max-w-lg mx-auto space-y-5">
-      <div class="flex items-end justify-between gap-2">
+      <div x-show="config.is_open" class="flex items-end justify-between gap-2">
         <div class="space-y-0.5 min-w-0">
           <h1 class="font-head font-semibold text-[20px] sm:text-[23px] tracking-tight leading-snug"
             x-text="'Input Pesanan - ' + orderDateLabel()"></h1>
